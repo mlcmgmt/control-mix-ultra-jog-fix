@@ -8,6 +8,8 @@ single-commit rewrite.
 ## What is included
 
 - Original Python scripts for applying the patches and capturing MIDI.
+- `tools/test_apply_patch.py`, which checks the patcher against your own
+  images. It contains no firmware and skips itself when no image is present.
 - Documentation covering the three patch groups, flashing, reverting,
   reverse-engineering notes, validation, and safe-update practice.
 - The SHA-256 of the stock firmware and byte-level patch descriptions.

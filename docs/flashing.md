@@ -36,24 +36,30 @@ dfu-util -l
 # Found DFU: [0483:df11] ... "STM32  BOOTLOADER"
 ```
 
-## 2. Dump the stock firmware
+## 2. Dump your firmware
 
 ```sh
 dfu-util -a 0 -s 0x08000000:0x40000 -U firmware_original.bin
 ```
 
-The dump must be exactly **262144 bytes**:
+The dump must be exactly **262144 bytes**. Record its hash:
 
 ```sh
 sha256sum firmware_original.bin
-# 7aa5453680753f725d21b8c20ad3bc32187dcfc17ab27632e9fd48de6295edd8
 ```
 
-Keep this file. It is your revert image.
+The hash identifies your build. It does not have to match any value published
+here: Hercules ships more than one stock revision, and the patcher does not
+care which one you have.
+
+Keep this file. It is the exact copy of your unit and the safest revert image.
 
 ## 3. Build the patched image
 
 ```sh
+# See what the patcher found, without writing a file
+python apply_patch.py --inspect firmware_original.bin
+
 # Default: jog only
 python apply_patch.py firmware_original.bin firmware_patched.bin
 
@@ -63,9 +69,34 @@ python apply_patch.py --jog --pitch --deadzone firmware_original.bin out.bin
 python apply_patch.py --all firmware_original.bin out.bin
 ```
 
-Expected output includes each applied group and the number of changed bytes.
+The output names every changed byte, its flash address, and the sectors that
+need erasing. If the patcher cannot find the code it changes, it stops with a
+message saying what it expected. Nothing is written in that case.
 
 ## 4. Flash
+
+The browser page at <https://cmu-mlcmgmt.pages.dev> does the safest write:
+it erases only the sectors that change, writes only those, and reads them back
+before reboot.
+
+With `dfu-util`, a flash write always erases the range you give it, so build a
+sector-sized image for each changed sector and write that range:
+
+```sh
+# The patcher prints the sectors that change, for example:
+#   sectors : 0x08004000  (only these must be erased to write this image)
+
+python apply_patch.py --jog --only-changed 0x08004000 \
+    firmware_original.bin sector-08004000.bin
+
+dfu-util -a 0 -s 0x08004000:16384 -D sector-08004000.bin
+```
+
+Repeat for each sector the patcher listed (usually one, never more than two).
+
+Writing the whole image also works, and erases every sector including the
+vector table. That is what earlier versions documented and it is how the
+first patches were validated, but it is less safe:
 
 ```sh
 dfu-util -a 0 -s 0x08000000:0x40000 -D firmware_patched.bin
@@ -78,42 +109,40 @@ That is normal; the download still succeeds.
 
 ```sh
 dfu-util -a 0 -s 0x08000000:0x40000 -U firmware_readback.bin
-sha256sum firmware_readback.bin
+python apply_patch.py --inspect firmware_readback.bin
 ```
 
-The readback should match `firmware_patched.bin`. The number of differences
-from the stock dump depends on the selected groups:
-
-- Jog: 2 bytes (`0x608D`, `0x60B3`)
-- Pitch: 2 bytes (`0xB75A`, `0xB75B`)
-- Dead-zone calibration: 12 bytes (`0xB756..0xB763` except `B75A/B`)
+The patcher should report the groups you selected. Comparing the SHA-256 with
+`firmware_patched.bin` is also fine. For a sector-granular write, read back the
+same sector range instead of the whole flash:
 
 ```sh
-cmp -l firmware_original.bin firmware_readback.bin
-```
-
-For the default jog-only build, the two lines are:
-
-```
-24718 331 340     # offset 0x608D, 0xD9 -> 0xE0
-24756 331 340     # offset 0x60B3, 0xD9 -> 0xE0
+dfu-util -a 0 -s 0x08004000:16384 -U sector-readback.bin
+cmp sector-08004000.bin sector-readback.bin
 ```
 
 Power-cycle normally. The patched firmware is now running.
 
 ## 6. Revert
 
-Enter DFU again, then:
+Flash your own dump back. This restores exactly what your unit had, whatever
+its hash:
 
 ```sh
 dfu-util -a 0 -s 0x08000000:0x40000 -D firmware_original.bin
 ```
 
-Read it back and compare the SHA-256 to the stock hash. Power-cycle.
+Or undo only the patches:
+
+```sh
+python apply_patch.py --revert firmware_patched.bin firmware_reverted.bin
+```
 
 ## Notes
 
 - The ROM bootloader lives in system memory and is not modified by this patch,
   so recovery does not depend on the application firmware booting.
-- Do not interrupt power during a DFU write. The write is small (256 KB) and
-  takes only a few seconds.
+- The patcher never rewrites the first sector (vector table and startup code).
+  A failed write can still leave the controller unable to start normally; go
+  back into update mode and write again.
+- Do not interrupt power during a DFU write.

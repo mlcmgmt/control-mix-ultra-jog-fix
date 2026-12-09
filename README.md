@@ -46,17 +46,23 @@ the encoder handler at `0x08006048`. The dead-zone bytes are entries in the
 
 ## Compatibility
 
-This patch set is specific to the stock image with:
+The patcher does not depend on one firmware hash. It finds the code it changes
+by byte signature, so it works on any stock build that still contains the same
+jog handler and dead-zone table, including newer Hercules revisions whose
+addresses have moved.
 
 ```
-SHA-256  7AA5453680753F725D21B8C20AD3BC32187DCFC17AB27632E9FD48DE6295EDD8
-Size     262144 bytes (256 KB)
+Size     262144 bytes (256 KB), raw .bin or .dfu
 Device   Hercules DJControl Mix Ultra, USB 06F8:B131
 MCU      STM32F4, 256 KB internal flash at 0x08000000
 ```
 
-`apply_patch.py` refuses an image whose hash does not match. Do not apply it to a
-different firmware revision.
+Before writing anything, it checks every byte it touches and refuses the image
+if anything looks different. The SHA-256 of your own dump is printed for
+reference, but a different hash is not a refusal reason on its own.
+
+If the patcher refuses, it says exactly what it expected and what it found. That
+is the safe outcome: an unknown build is left alone rather than guessed at.
 
 ## Requirements
 
@@ -81,21 +87,25 @@ Pick one path.
   install `dfu-util` from your package manager and use `sudo` or a udev rule.
 
 You must dump your own stock firmware. This repository does not distribute
-firmware images, and the patch only applies to the stock hash above.
+firmware images. The patcher accepts your own dump whatever its hash, as long
+as it still contains the code the patch changes.
 
 ## Install
 
 1. Dump your stock firmware first. See [`docs/flashing.md`](docs/flashing.md).
-2. Verify the dump:
+2. Note the hash of your own dump. It does not need to match any published
+   value; it is just a record of exactly what your controller had.
 
    ```sh
    sha256sum firmware_original.bin
-   # 7aa5453680753f725d21b8c20ad3bc32187dcfc17ab27632e9fd48de6295edd8
    ```
 
-3. Build the image with any combination:
+3. Inspect, then build the image with any combination:
 
    ```sh
+   # show what the patcher found, without writing anything
+   python apply_patch.py --inspect firmware_original.bin
+
    # default: jog only
    python apply_patch.py firmware_original.bin firmware_patched.bin
 
@@ -109,7 +119,14 @@ firmware images, and the patch only applies to the stock hash above.
 
    # all three
    python apply_patch.py --all firmware_original.bin out.bin
+
+   # remove everything the patcher applied
+   python apply_patch.py --revert firmware_patched.bin out.bin
    ```
+
+   The output lists each changed byte, the flash address, and the sectors that
+   need erasing. It also re-reads the built image and checks it before writing
+   the file.
 
 4. Enter DFU: **power off, hold Neural Mix, power on.**
 5. Flash:
@@ -133,11 +150,23 @@ firmware images, and the patch only applies to the stock hash above.
 ## Revert
 
 ```sh
+# keep the exact image you dumped, and flash it back
 dfu-util -a 0 -s 0x08000000:0x40000 -D firmware_original.bin
+
+# or just undo the patches with the patcher
+python apply_patch.py --revert firmware_patched.bin firmware_reverted.bin
 ```
 
 The ROM DFU bootloader is in system memory and is not touched, so recovery does
 not depend on the application firmware booting.
+
+## Write safety
+
+The browser flow only erases the flash sectors that actually change (2 sectors
+in the common case, and never the sector holding the vector table), writes only
+those, then reads them back and compares before the controller restarts. After
+an interrupted or failed write the controller may not start normally until you
+write again from update mode (hold Neural Mix while powering on).
 
 ## Validation summary
 
@@ -182,7 +211,7 @@ More detail: [`docs/reverse-engineering.md`](docs/reverse-engineering.md).
 
 ## Safety
 
-- Keep the verified stock dump.
+- Keep the verified stock dump. It is the only exact copy of what your unit had.
 - Do not interrupt power during a DFU write.
 - A firmware modification may void the warranty.
 - This project is independent and not affiliated with Hercules or Guillemot.

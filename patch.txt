@@ -1,23 +1,29 @@
 DJControl Mix Ultra patch groups
 ================================
 
-All offsets are file offsets. Add 0x08000000 for the flash address.
+These are the same patches `apply_patch.py` applies. The offsets below are the
+ones found on the reference stock image. The patcher does not rely on them: it
+locates the code by signature, so on another stock revision the same edits are
+applied at wherever that code lives.
+
+File offset + 0x08000000 = flash address.
 
 1. Jog ring gates (default)
 ---------------------------
 0x00608D  D9 -> E0   left ring gate
 0x0060B3  D9 -> E0   right ring gate
 
-The Thumb instruction at each address changes from `bls` to `b`, so slow
-encoder edges take the send path instead of being dropped.
+The 16-bit Thumb branch at each address changes from `bls` to `b`, so slow
+encoder edges take the send path instead of being dropped. The comparison that
+selects it (the `0x02` byte in front) is left alone.
 
 2. Pitch fader dead zones
 -------------------------
 0x00B75A  80 -> 40   left pitch fader
 0x00B75B  80 -> 40   right pitch fader
 
-These are entries 4 and 5 of the 14-byte dead-zone table at 0x0800B756.
-The pitch faders send 14-bit CC8 (MSB) plus CC40 (LSB).
+Entries 4 and 5 of the 14-byte dead-zone table. The pitch faders send 14-bit
+CC8 (MSB) plus CC40 (LSB).
 
 3. Dead-zone calibration for the other controls
 -----------------------------------------------
@@ -34,16 +40,23 @@ The pitch faders send 14-bit CC8 (MSB) plus CC40 (LSB).
 0x00B762  80 -> 60   high EQ 1
 0x00B763  80 -> 60   high EQ 2
 
-The pitch entries at 0x00B75A/B are intentionally excluded from this group, so
-the two groups can be selected independently.
+The pitch entries at 0x00B75A/B are excluded, so the groups are independent.
 
-Combined images (verified hashes)
----------------------------------
+How the anchors are found
+-------------------------
+- Jog: the encoder handler is located by its prologue, then the two branches
+  are found by the code around them (tick loads, the `cmp r1,#2`, and the
+  send path that follows). Exactly two matches are required.
+- Dead zones: the 13 spaces that pad the table, then 14 entries whose values
+  are all known (`0x80`, `0x40`, `0x60`). Exactly one match is required.
+- Anything else: refuse, and say what was expected.
+
+Reference hashes
+----------------
+These identify the image the original notes were written against. They are not
+required by the patcher.
+
 stock                7aa5453680753f725d21b8c20ad3bc32187dcfc17ab27632e9fd48de6295edd8
 jog                  b5f497cf9f69b89aba6ecf30e44b2e4565b81d012f67dfaddc7eaca7fe343087
-pitch                21ef8571b84e2696d1966dd1b2fdedce928167062e95cd99b5ab17fcc71df58a
-deadzone             ffa95aea4b7c43746386a4ce55b3da61d6c559c2e8ce7e05629ff6c33ebc35a9
 jog + pitch          b2afc82a68288d4a15e63b5e417202c7ad302989729837e94d1f4cf052469b7f
-jog + deadzone       a2bb08afed2f50054802d59e4633c0516c88c6098965541ffbfcfb0c50dfb9e0
-pitch + deadzone     fbd9c76e5d1a5d584635273cf9c59c6d5376eea7ce03c6c2579764b0f09f0836
 all three            0eb6a344f93acd8383968024c4476319292053e60845511d28e917af2ffd13a3

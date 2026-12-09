@@ -104,4 +104,10 @@ flashed and tested on hardware.
 
 - Validated on one unit over USB MIDI and BLE-MIDI.
 - Real-app feel was tested by the owner, not measured in a lab.
-- The snapshot is tied to the stock image hash listed in the README.
+- The offsets above come from the reference stock image. The patcher finds
+  them by signature on other builds, but only builds that still contain the
+  same jog handler and dead-zone table can be patched. Others are refused.
+- `tools/test_apply_patch.py` checks the patcher against the release images
+  and against a build with the handler moved. Run it after changing the
+  patcher. The browser page has its own copy of this logic and tests.
+- No second stock revision has been tested on hardware.
